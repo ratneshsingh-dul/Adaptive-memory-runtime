@@ -1,0 +1,5 @@
+# Lifetime model
+
+`LifetimeModel` pairs explicit `on_allocate(pointer, context_id)` and `on_deallocate(pointer)` observations using `std::chrono::steady_clock`. Completed durations update a per-context exponential moving average. The default alpha is 0.2; callers choose the short-lifetime threshold, and a context remains `unknown` until it has the configured minimum number of completed samples (default four). Once trained, an EMA below the threshold predicts `short_lived`; otherwise it predicts `long_lived`.
+
+The model uses a shared mutex for concurrent map access. Allocation and deallocation observations take a unique lock; predictions take a shared lock. The model is not wired into allocator frees automatically yet: users must report both events. Its two maps currently grow with the number of simultaneously active pointers and distinct contexts, so bounded retention/eviction is needed before long-running production use. Threshold calibration and inference latency need benchmark data before claiming a performance win.
