@@ -1,5 +1,6 @@
 #pragma once
 
+#include "amr/allocator_stats.hpp"
 #include "amr/os_memory.hpp"
 
 #include <cstddef>
@@ -20,13 +21,28 @@ public:
         std::size_t bytes,
         std::size_t alignment = alignof(std::max_align_t));
 
-    // Reclaims every allocation in constant time. Object destructors are not run.
-    void reset() noexcept { offset_ = 0; }
+    // Reclaims all allocations at once. Object destructors are not run.
+    void reset() noexcept {
+        offset_ = 0;
+        live_allocations_ = 0;
+        requested_live_bytes_ = 0;
+        ++reset_count_;
+    }
 
     [[nodiscard]] std::size_t capacity() const noexcept { return region_.size(); }
     [[nodiscard]] std::size_t used() const noexcept { return offset_; }
     [[nodiscard]] std::size_t remaining() const noexcept {
         return capacity() - offset_;
+    }
+    [[nodiscard]] AllocatorStats stats() const noexcept {
+        AllocatorStats result;
+        result.allocation_count = allocation_count_;
+        result.live_allocations = live_allocations_;
+        result.requested_live_bytes = requested_live_bytes_;
+        result.reserved_bytes = capacity();
+        result.reusable_free_bytes = remaining();
+        result.reset_count = reset_count_;
+        return result;
     }
 
 private:
@@ -34,7 +50,10 @@ private:
 
     MemoryRegion region_;
     std::size_t offset_ = 0;
+    std::size_t allocation_count_ = 0;
+    std::size_t live_allocations_ = 0;
+    std::size_t requested_live_bytes_ = 0;
+    std::size_t reset_count_ = 0;
 };
 
 } // namespace amr
-

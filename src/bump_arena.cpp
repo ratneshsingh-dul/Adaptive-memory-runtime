@@ -41,6 +41,9 @@ void* BumpArena::allocate(std::size_t bytes, std::size_t alignment) {
     }
 
     offset_ += padding + bytes;
+    ++allocation_count_;
+    ++live_allocations_;
+    requested_live_bytes_ += bytes;
     return reinterpret_cast<void*>(aligned);
 }
 

@@ -18,7 +18,7 @@ SizeClassPool::SizeClassPool(std::size_t chunk_bytes)
     }
 }
 
-void* SizeClassPool::allocate(std::size_t bytes, std::size_t alignment) {
+void* SizeClassPool::allocate(std::size_t bytes, std::size_t alignment, ContextId context_id) {
     if (!is_power_of_two(alignment)) {
         throw std::invalid_argument("alignment must be a non-zero power of two");
     }
@@ -38,18 +38,28 @@ void* SizeClassPool::allocate(std::size_t bytes, std::size_t alignment) {
 
                 FreeNode* slot = free_lists_[index];
                 free_lists_[index] = slot->next;
+                free_slot_bytes_ -= class_sizes_[index];
                 auto* header = ::new (static_cast<void*>(slot)) AllocationHeader{
                     AllocationMetadata{AllocationMetadata::expected_magic, this, bytes,
-                                       alignment, AllocationSource::size_class_slot},
-                    slot, 0, index};
+                                       alignment, AllocationSource::size_class_slot, context_id},
+                    slot, 0, index, 0};
                 std::byte* payload = payload_address(slot, alignment);
                 store_allocation_metadata(payload, &header->metadata);
+                ++stats_.allocation_count;
+                ++stats_.live_allocations;
+                stats_.requested_live_bytes += bytes;
                 return payload;
             }
         }
     }
 
-    return allocate_large(bytes, alignment);
+    return allocate_large(bytes, alignment, context_id);
+}
+
+AMR_NOINLINE void* SizeClassPool::allocate_with_context(
+    std::size_t bytes, std::size_t alignment, std::uint32_t tag) {
+    const ContextId context = make_context_id(AMR_CAPTURE_CALLER_IP(), bytes, tag);
+    return allocate(bytes, alignment, context);
 }
 
 void SizeClassPool::deallocate(void* address) noexcept {
@@ -62,24 +72,32 @@ void SizeClassPool::deallocate(void* address) noexcept {
         return;
     }
     auto* header = reinterpret_cast<AllocationHeader*>(metadata);
+    const std::size_t requested_bytes = metadata->requested_bytes;
 
     if (metadata->source == AllocationSource::system_fallback) {
         void* base = header->base;
         const std::size_t alignment = header->raw_alignment;
+        const std::size_t raw_bytes = header->raw_bytes;
         std::destroy_at(header);
         large_resource_.deallocate(base, alignment);
-        return;
-    }
-    if (metadata->source != AllocationSource::size_class_slot ||
-        header->class_index >= free_lists_.size()) {
-        return;
+        large_reserved_bytes_ -= raw_bytes;
+        stats_.reserved_bytes -= raw_bytes;
+    } else {
+        if (metadata->source != AllocationSource::size_class_slot ||
+            header->class_index >= free_lists_.size()) {
+            return;
+        }
+        const std::size_t index = header->class_index;
+        auto* slot = static_cast<FreeNode*>(header->base);
+        free_slot_bytes_ += class_sizes_[index];
+        std::destroy_at(header);
+        auto* node = ::new (static_cast<void*>(slot)) FreeNode{free_lists_[index]};
+        free_lists_[index] = node;
     }
 
-    const std::size_t index = header->class_index;
-    auto* slot = static_cast<FreeNode*>(header->base);
-    std::destroy_at(header);
-    auto* node = ::new (static_cast<void*>(slot)) FreeNode{free_lists_[index]};
-    free_lists_[index] = node;
+    ++stats_.deallocation_count;
+    --stats_.live_allocations;
+    stats_.requested_live_bytes -= requested_bytes;
 }
 
 bool SizeClassPool::is_power_of_two(std::size_t value) noexcept {
@@ -124,6 +142,11 @@ void SizeClassPool::add_chunk(std::size_t class_index) {
     }
 
     chunks_.push_back(std::move(chunk));
+    const std::size_t mapped_size = chunks_.back().size();
+    stats_.reserved_bytes += mapped_size;
+    free_slot_bytes_ += slot_count * slot_size;
+    stats_.reusable_free_bytes = free_slot_bytes_;
+
     std::byte* base = chunks_.back().data();
     for (std::size_t slot_index = 0; slot_index < slot_count; ++slot_index) {
         auto* address = base + slot_index * slot_size;
@@ -132,17 +155,24 @@ void SizeClassPool::add_chunk(std::size_t class_index) {
     }
 }
 
-void* SizeClassPool::allocate_large(std::size_t bytes, std::size_t alignment) {
+void* SizeClassPool::allocate_large(std::size_t bytes, std::size_t alignment, ContextId context_id) {
     const std::size_t total_bytes = required_slot_bytes(bytes, alignment);
     const std::size_t raw_alignment =
         std::max(alignment, alignof(AllocationHeader));
     void* base = large_resource_.allocate(total_bytes, raw_alignment);
     auto* header = ::new (base) AllocationHeader{
         AllocationMetadata{AllocationMetadata::expected_magic, this, bytes,
-                           alignment, AllocationSource::system_fallback},
-        base, raw_alignment, 0};
+                           alignment, AllocationSource::system_fallback, context_id},
+        base, raw_alignment, 0, total_bytes};
     std::byte* payload = payload_address(base, alignment);
     store_allocation_metadata(payload, &header->metadata);
+
+    large_reserved_bytes_ += total_bytes;
+    stats_.reserved_bytes += total_bytes;
+    ++stats_.allocation_count;
+    ++stats_.live_allocations;
+    ++stats_.fallback_allocation_count;
+    stats_.requested_live_bytes += bytes;
     return payload;
 }
 

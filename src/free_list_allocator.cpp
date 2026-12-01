@@ -23,7 +23,7 @@ FreeListAllocator::FreeListAllocator(std::size_t capacity_bytes)
     insert_free(first_physical_);
 }
 
-void* FreeListAllocator::allocate(std::size_t bytes, std::size_t alignment) {
+void* FreeListAllocator::allocate(std::size_t bytes, std::size_t alignment, ContextId context_id) {
     if (!is_power_of_two(alignment)) {
         throw std::invalid_argument("alignment must be a non-zero power of two");
     }
@@ -85,12 +85,21 @@ void* FreeListAllocator::allocate(std::size_t bytes, std::size_t alignment) {
 
     selected->metadata = {
         AllocationMetadata::expected_magic, this, bytes, alignment,
-        AllocationSource::free_list};
+        AllocationSource::free_list, context_id};
     selected->payload_offset = selected_offset;
     selected->is_free = false;
     auto* payload = reinterpret_cast<std::byte*>(selected) + selected_offset;
     store_allocation_metadata(payload, &selected->metadata);
+    ++allocation_count_;
+    ++live_allocations_;
+    requested_live_bytes_ += bytes;
     return payload;
+}
+
+AMR_NOINLINE void* FreeListAllocator::allocate_with_context(
+    std::size_t bytes, std::size_t alignment, std::uint32_t tag) {
+    const ContextId context = make_context_id(AMR_CAPTURE_CALLER_IP(), bytes, tag);
+    return allocate(bytes, alignment, context);
 }
 
 void FreeListAllocator::deallocate(void* address) noexcept {
@@ -108,7 +117,11 @@ void FreeListAllocator::deallocate(void* address) noexcept {
         return;
     }
 
+    const std::size_t requested_bytes = metadata->requested_bytes;
     block->is_free = true;
+    ++deallocation_count_;
+    --live_allocations_;
+    requested_live_bytes_ -= requested_bytes;
     block->metadata.requested_bytes = 0;
     block->metadata.requested_alignment = 0;
     free_bytes_ += block->block_size;
