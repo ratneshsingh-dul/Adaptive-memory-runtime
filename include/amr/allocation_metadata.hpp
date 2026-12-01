@@ -1,5 +1,7 @@
 #pragma once
 
+#include "amr/allocation_context.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +24,7 @@ struct AllocationMetadata final {
     std::size_t requested_bytes = 0;
     std::size_t requested_alignment = 0;
     AllocationSource source = AllocationSource::size_class_slot;
+    ContextId context_id = 0;
 };
 
 [[nodiscard]] inline bool is_valid_metadata(
@@ -41,6 +44,14 @@ inline void store_allocation_metadata(
     const auto* slot = static_cast<const std::byte*>(payload) - sizeof(metadata);
     std::memcpy(&metadata, slot, sizeof(metadata));
     return metadata;
+}
+
+[[nodiscard]] inline ContextId allocation_context_id(const void* payload) noexcept {
+    if (payload == nullptr) {
+        return 0;
+    }
+    const auto* metadata = load_allocation_metadata(const_cast<void*>(payload));
+    return is_valid_metadata(metadata) ? metadata->context_id : 0;
 }
 
 } // namespace amr
