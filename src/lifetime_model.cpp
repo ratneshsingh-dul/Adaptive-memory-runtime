@@ -58,8 +58,12 @@ bool LifetimeModel::on_deallocate(const void* address) {
 LifetimePrediction LifetimeModel::predict(ContextId context_id) const {
     std::shared_lock lock(mutex_);
     const auto found = contexts_.find(context_id);
-    if (found == contexts_.end() || found->second.sample_count < minimum_samples_) {
+    if (found == contexts_.end()) {
         return {};
+    }
+
+    if (found->second.sample_count < minimum_samples_) {
+        return {LifetimeClass::unknown, found->second.ema_lifetime_ns, found->second.sample_count};
     }
 
     const LifetimeClass classification =
