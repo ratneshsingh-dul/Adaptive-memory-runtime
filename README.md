@@ -4,7 +4,7 @@ A C++20 allocator project exploring specialized allocation paths and a small onl
 
 The runtime currently includes OS-backed regions, a bounded bump arena, reusable size-class pools, and a fixed-capacity free-list allocator with splitting and coalescing. Shared metadata records allocation ownership and context IDs. Allocator snapshots expose live and reusable capacity, while `LifetimeModel` learns per-context lifetime classes with an EMA.
 
-The adaptive runtime learns from allocations and frees, then uses the prediction to choose a general, temporary, or persistent allocation route. The temporary arena resets after its last live allocation is freed. Context IDs derived from caller addresses are local to each process. The benchmark comparison and latency measurements are still pending.
+The adaptive runtime learns from allocations and frees, then uses the prediction to choose a general, temporary, or persistent allocation route. The temporary arena resets after its last live allocation is freed. Context IDs derived from caller addresses are local to each process. The optional Google Benchmark suite replays temporary, mixed, size churn, and session workloads. See the [workload benchmark guide](docs/workload-benchmarks.md) for build and run commands.
 
 ## Use with a standard container
 

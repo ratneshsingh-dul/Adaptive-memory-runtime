@@ -1,6 +1,6 @@
 # Benchmark notes
 
-The first harness is intentionally small and has no third-party dependency. It times repeated `MallocResource::allocate`/`deallocate` pairs using `steady_clock`. Google Benchmark is planned for the fuller workload suite; these early numbers are a reference point, not a performance claim.
+The first harness is intentionally small and has no third-party dependency. It times repeated `MallocResource::allocate`/`deallocate` pairs using `steady_clock`. The [Google Benchmark workload suite](workload-benchmarks.md) compares multiple allocation patterns. These early baseline numbers are a reference point.
 
 ## Running it
 
