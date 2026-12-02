@@ -11,7 +11,8 @@ namespace amr {
 enum class AllocationSource : std::uint8_t {
     size_class_slot,
     system_fallback,
-    free_list
+    free_list,
+    temporary_bump
 };
 
 // Common prefix stored in each allocator's private block header. The pointer

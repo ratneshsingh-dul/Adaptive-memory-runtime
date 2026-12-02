@@ -43,7 +43,9 @@ bool LifetimeModel::on_deallocate(const void* address) {
 
     const std::uint64_t start_ns = active->second.allocated_at_ns;
     const std::uint64_t lifetime_ns = freed_at_ns >= start_ns ? freed_at_ns - start_ns : 0;
-    LifetimeStats& stats = contexts_[active->second.context_id];
+    const ContextId context = active->second.context_id;
+    active_allocations_.erase(active);
+    LifetimeStats& stats = contexts_[context];
     if (stats.sample_count == 0) {
         stats.ema_lifetime_ns = static_cast<double>(lifetime_ns);
     } else {
@@ -51,7 +53,6 @@ bool LifetimeModel::on_deallocate(const void* address) {
         stats.ema_lifetime_ns += ema_alpha_ * (observed - stats.ema_lifetime_ns);
     }
     ++stats.sample_count;
-    active_allocations_.erase(active);
     return true;
 }
 
