@@ -3,6 +3,7 @@
 #include "amr/lifetime_model.hpp"
 #include "amr/malloc_resource.hpp"
 #include "amr/size_class_pool.hpp"
+#include "amr/smart_allocator.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -10,6 +11,7 @@
 #include <iostream>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -107,6 +109,32 @@ int main() {
               << " after " << short_prediction.sample_count << " samples; long context "
               << class_name(long_prediction.classification)
               << " after " << long_prediction.sample_count << " samples.\n";
+
+    amr::AdaptiveRuntime runtime;
+    const amr::SmartAllocator<int> allocator(runtime, 42);
+    using IntVector = std::vector<int, amr::SmartAllocator<int>>;
+    amr::ContextId vector_context = 0;
+    for (int request = 0; request < 4; ++request) {
+        IntVector values(64, request, allocator);
+        vector_context = amr::allocation_context_id(values.data());
+        if (request == 0) {
+            const auto cold = runtime.route_for(vector_context);
+            std::cout << "SmartAllocator: cold context "
+                      << class_name(cold.prediction.classification) << ".\n";
+        }
+    }
+    {
+        IntVector values(64, 7, allocator);
+        const auto trained = runtime.route_for(vector_context);
+        const auto* metadata = amr::load_allocation_metadata(values.data());
+        std::cout << "SmartAllocator: " << class_name(trained.prediction.classification)
+                  << " after " << trained.prediction.sample_count << " samples, "
+                  << (metadata->source == amr::AllocationSource::temporary_bump
+                          ? "bump arena" : "general pool")
+                  << ", first value " << values.front() << ".\n";
+    }
+    std::cout << "SmartAllocator: bump resets after vector destruction = "
+              << runtime.temporary_reset_count() << ".\n";
 
     amr::MallocResource system_memory;
     auto* buffer = static_cast<char*>(system_memory.allocate(64));
